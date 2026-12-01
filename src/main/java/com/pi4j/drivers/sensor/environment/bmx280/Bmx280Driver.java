@@ -87,7 +87,7 @@ public class Bmx280Driver implements Sensor {
         int[] addresses = new int[] {ADDRESS_BME_280_PRIMARY, ADDRESS_BME_280_SECONDARY};
         for (int address: addresses) {
             try {
-                I2C i2c = context.create(I2C.newConfigBuilder().bus(bus).device(address));
+                I2C i2c = context.create(I2C.newConfigBuilder(context).bus(bus).device(address));
                 Bmx280Driver driver = new Bmx280Driver(i2c);
                 return driver;
             } catch (Exception e) {
@@ -180,11 +180,11 @@ public class Bmx280Driver implements Sensor {
     /**
      * If the mode doesn't match the current mode, send all settings to the chip and set the BMP/E280 measurement mode.
      */
-    public void newMeasurementMode(MeasurementMode mode) {
-        if (measurementMode == mode) {
+    public void setMeasurementMode(MeasurementMode measuringMode) {
+        if (measurementMode == measuringMode) {
             return;
         }
-        this.measurementMode = mode;
+        this.measurementMode = measuringMode;
 
         materializeDelay();
 
@@ -198,7 +198,7 @@ public class Bmx280Driver implements Sensor {
             ctlHum = (ctlHum & ~Bme280Constants.CTRL_HUM_MSK) | humidityMode.ordinal();
             writeRegister(Bme280Constants.CTRL_HUM, ctlHum);
         }
-        int ctlReg = mode.code
+        int ctlReg = measuringMode.code
                 | (temperatureMode.ordinal() << Bmp280Constants.CTRL_TEMP_POS)
                 | (pressureMode.ordinal() << Bmp280Constants.CTRL_PRESS_POS);
 
@@ -282,7 +282,7 @@ public class Bmx280Driver implements Sensor {
      */
     public Measurement readMeasurement() {
         if (measurementMode == MeasurementMode.SLEEPING) {
-            newMeasurementMode(MeasurementMode.FORCED);
+            setMeasurementMode(MeasurementMode.FORCED);
         }
 
         materializeDelay();
