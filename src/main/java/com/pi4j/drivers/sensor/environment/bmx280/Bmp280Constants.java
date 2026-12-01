@@ -80,10 +80,6 @@ class Bmp280Constants {
     static final int ID_VALUE_BME = 0x60;   // expected chpId value BME280
 
     // For the control reg 0xf4
-    static final int POWERMODE_SLEEP = 0x00;
-    static final int POWERMODE_FORCED = 0x01; // 0b01 0r 0b10
-    static final int POWERMODE_NORMAL = 0x03;
-
     static final int NO_OVERSAMPLING  = 0x00;
     static final int OVERSAMPLING_1X  = 0x01;
     static final int OVERSAMPLING_2X  = 0x02;
