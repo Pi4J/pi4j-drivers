@@ -81,8 +81,8 @@ class Bmp280Constants {
 
     // For the control reg 0xf4
     static final int POWERMODE_SLEEP = 0x00;
-    static final int POWERMODE_FORCED = 0x01;
-    static final int POWERMODE_NORMAL = 0x02;
+    static final int POWERMODE_FORCED = 0x01; // 0b01 0r 0b10
+    static final int POWERMODE_NORMAL = 0x03;
 
     static final int NO_OVERSAMPLING  = 0x00;
     static final int OVERSAMPLING_1X  = 0x01;
