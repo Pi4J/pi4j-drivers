@@ -180,11 +180,11 @@ public class Bmx280Driver implements Sensor {
     /**
      * If the mode doesn't match the current mode, send all settings to the chip and set the BMP/E280 measurement mode.
      */
-    public void setMeasurementMode(MeasurementMode mode) {
-        if (measurementMode == mode) {
+    public void setMeasurementMode(MeasurementMode measuringMode) {
+        if (measurementMode == measuringMode) {
             return;
         }
-        this.measurementMode = mode;
+        this.measurementMode = measuringMode;
 
         materializeDelay();
 
@@ -198,8 +198,7 @@ public class Bmx280Driver implements Sensor {
             ctlHum = (ctlHum & ~Bme280Constants.CTRL_HUM_MSK) | humidityMode.ordinal();
             writeRegister(Bme280Constants.CTRL_HUM, ctlHum);
         }
-
-        int ctlReg = Bmp280Constants.POWERMODE_FORCED
+        int ctlReg = measuringMode.code
                 | (temperatureMode.ordinal() << Bmp280Constants.CTRL_TEMP_POS)
                 | (pressureMode.ordinal() << Bmp280Constants.CTRL_PRESS_POS);
 
@@ -365,9 +364,12 @@ public class Bmx280Driver implements Sensor {
     // Internal methods
 
     /**
-     * Asserts that the device is in sleeping mode for settings changes. This is not strictly a device requirement
-     * but all the settings only get actually updated via a mode change, so the transition from sleeping to any of the
-     * measurement modes will make sure that the settings will be taken into account.
+     * Asserts that the device is in sleeping mode for settings changes.
+     * <p>
+     * While not strictly a device requirement all the settings are only updated
+     * in the device during a mode change.  Ensuring the device is in sleeping mode guarantees
+     * that transitioning to a measurement mode will apply all updated settings.
+     * </p>
      */
     private void assertSleepingModeForSettings() {
         if (measurementMode != MeasurementMode.SLEEPING) {
@@ -490,18 +492,25 @@ public class Bmx280Driver implements Sensor {
          * The initial "default" mode. The chip will not perform any measurements in this mode.
          * Certain configuration commands will only work in this mode.
          */
-        SLEEPING,
-        /**
-         * Continuous measuring mode. The chip will perform a measurement (taking getMeasurementTime() ms,
-         * depending on the sampling settings), then sleep for the time set via setStandbyTime() in
-         * a continuous loop.
-         */
-        CONTINUOUS,
+        SLEEPING(0),
         /**
          * Forces a single measurement and then goes back to SLEEPING. The measured values
          * will be available after getMeasurementTime().
          */
-        FORCED
+        FORCED(1),
+        /**
+         * Continuous a.k.a. NORMAL measuring mode. The chip will perform a measurement (taking getMeasurementTime() ms,
+         * depending on the sampling settings), then sleep for the time set via setStandbyTime() in
+         * a continuous loop.
+         * Recommended when using the internal IIR filter.
+         */
+        CONTINUOUS(3);
+
+        private final int code;
+
+        MeasurementMode(int code) {
+            this.code = code;
+        }
     }
 
     public enum Model {
