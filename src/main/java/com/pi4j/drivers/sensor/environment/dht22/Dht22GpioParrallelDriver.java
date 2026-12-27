@@ -4,13 +4,13 @@ import com.pi4j.drivers.sensor.Sensor;
 import com.pi4j.drivers.sensor.SensorDescriptor;
 import com.pi4j.io.gpio.digital.DigitalState;
 import com.pi4j.io.gpio.parallel.ParallelPort;
-import java.util.concurrent.TimeUnit;
+import com.pi4j.util.Delay;
 
 /**
  * Used to read the DHT22 temperature and humidity values.
  * <p>
- *     This blindly pulls a connected GPIO high a prescribed length of time and then
- *     awaits pulses on the same GPIO sent from the DHT22 device.
+ * This blindly pulls a connected GPIO high a prescribed length of time and then
+ * awaits pulses on the same GPIO sent from the DHT22 device.
  * </p>
  */
 public class Dht22GpioParrallelDriver implements Sensor {
@@ -26,24 +26,70 @@ public class Dht22GpioParrallelDriver implements Sensor {
     }
 
     @Override
-    public void readMeasurement(double[] doubles) {
-        doubles = read();
-    }
+    public void readMeasurement(double[] values) {
+        double[] rval = null;
+        double temperature = 0.0;
+        double humidity = 0.0;
 
-    public Measurement readMeasurement() {
-     Measurement rval = new Measurement(0.0F, 0.0F);
-        for (int i = 0; i < 20; i++) {
+        for (int attemptLoop = 0; attemptLoop < 10; attemptLoop++) {
             sleepTimeMilliS(2000);  // spec requires 2 sec pause between readings
-            double[] measures = read();
-            if (measures != null) {
-                rval = new Measurement((float) measures[0], (float) measures[1]);
-                break;
+
+            port.setDirection(ParallelPort.Direction.OUTPUT);
+            dataOut(DigitalState.LOW);
+            long now = System.nanoTime();
+            while (System.nanoTime() - now < 2000000) ;
+            dataOut(DigitalState.HIGH);
+            now = System.nanoTime();
+            port.setDirection(ParallelPort.Direction.INPUT);
+            DigitalState state = dataIn();
+            long val = 0, lastHi = now;
+            int read = 0;
+
+            while (System.nanoTime() - now < 10000000) {
+                DigitalState next = dataIn();
+                if (state != next) {
+                    if (next == DigitalState.HIGH)
+                        lastHi = System.nanoTime();
+                    else {
+                        val = (val << 1);
+                        read++;
+                        if ((System.nanoTime() - lastHi) / 1000 > 48)
+                            val++;//  long duration high, signifies a 1
+                    }
+                    state = next;
+                }
+            }
+
+            // Should be 40 bits but the first few bits are often missed and often equal 0.
+            // 38 bits are sufficient to see if the checksum validates we read all pertinent bits;
+            if (read >= 38) {
+                int hi = (int) ((val & 0xff00000000L) >> 32), hd = (int) ((val & 0xff000000L) >> 24),
+                        ti = (int) ((val & 0xff0000) >> 16), td = (int) ((val & 0xff00) >> 8),
+                        cs = (int) (val & 0xff);
+                //checksum validation
+                if (cs == ((hi + hd + ti + td) & 0xff)) {
+                    temperature = ((((ti & 0x7f) << 8) + td) / 10.) * ((ti & 0x80) != 0 ? -1 : 1); // check if sign bit set (neg) multi by -1
+                    humidity = ((hi << 8) + hd) / 10;
+                    break; // break out of attempt loop
+                }
             }
         }
-        if (rval == null) {
-            System.out.println(("DHT22 read failed"));
-        }
-        return rval;
+        values[0] = temperature;
+        values[1] = humidity;
+    }
+
+    /**
+     * <p>
+     * Will perform a max of 20 attempts to obtain the measurements as the DHT22 first
+     * changes from standby-status to running-status. Subsequent requests complete on one attempt.
+     * </p>
+     *
+     * @return Measurement      Instance of Measurement class. Can pretty print the measurement details
+     */
+    public Measurement readMeasurement() {
+        double[] basicVal = new double[]{0.0F, 0.0F};
+        readMeasurement(basicVal);
+        return new Measurement((float) basicVal[0], (float) basicVal[1]);
     }
 
     @Override
@@ -52,18 +98,12 @@ public class Dht22GpioParrallelDriver implements Sensor {
     }
 
     /**
-     *  Class CTOR
+     * Class CTOR
+     *
      * @param port ParallelPort connected to DHT22
      */
     public Dht22GpioParrallelDriver(ParallelPort port) {
         this.port = port;
-    }
-
-    /**
-     * Pin direction set for output usage
-     */
-    private void setDirectionOutputPin() {
-        port.setDirection(ParallelPort.Direction.OUTPUT);
     }
 
     /**
@@ -76,13 +116,6 @@ public class Dht22GpioParrallelDriver implements Sensor {
     }
 
     /**
-     * Pin direction set for input usage
-     */
-    private void setDirectionInputPin() {
-        port.setDirection(ParallelPort.Direction.INPUT);
-    }
-
-    /**
      * Using the assigned logicPin, read its current level
      */
     private DigitalState dataIn() {
@@ -90,59 +123,9 @@ public class Dht22GpioParrallelDriver implements Sensor {
         return ((stateHigh == 1) ? DigitalState.HIGH : DigitalState.LOW);
     }
 
-    private double[] read() {
-        setDirectionOutputPin();
-        dataOut(DigitalState.LOW);
-        long now = System.nanoTime();
-        while (System.nanoTime() - now < 2000000) ;
-        dataOut(DigitalState.HIGH);
-
-        now = System.nanoTime();
-
-        setDirectionInputPin();
-        DigitalState state = dataIn();
-        long val = 0, lastHi = now;
-        int read = 0;
-        while (System.nanoTime() - now < 10000000) {
-                DigitalState next = dataIn();
-            if (state != next) {
-                if (next == DigitalState.HIGH)
-                    lastHi = System.nanoTime();
-                else {
-                    val = (val << 1);
-                    read++;
-                    if ((System.nanoTime() - lastHi) / 1000 > 48)
-                        val++;//  long duration high, signifies a 1
-                }
-                state = next;
-            }
-        }
-        double[] rval = null;
-
-        double temperature = 0.0;
-        double humidity = 0.0;
-        // Should be 40 bits but the first few bits are often missed and often equal 0.
-        // 38 bits are sufficient to see if the checksum validates we read all pertinent bits;
-        if (read >= 38) {
-            int hi = (int) ((val & 0xff00000000L) >> 32), hd = (int) ((val & 0xff000000L) >> 24),
-                    ti = (int) ((val & 0xff0000) >> 16), td = (int) ((val & 0xff00) >> 8),
-                    cs = (int) (val & 0xff);
-            //checksum validation
-            if (cs == ((hi + hd + ti + td) & 0xff)) {
-                temperature = ((((ti & 0x7f) << 8) + td) / 10.) * ((ti & 0x80) != 0 ? -1 : 1); // check if sign bit set (neg) multi by -1
-                humidity = ((hi << 8) + hd) / 10;
-                rval = new double[]{temperature, humidity};
-            }        }
-        return rval;
-    }
-
     protected void sleepTimeMilliS(int milliSec) {
-        TimeUnit tu = TimeUnit.MILLISECONDS;
-        try {
-            tu.sleep(milliSec);
-        } catch (InterruptedException e) {
-            throw new RuntimeException(e);
-        }
+        Delay delay = new Delay();
+        delay.setMillis(milliSec);
     }
 
     /**
